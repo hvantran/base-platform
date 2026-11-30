@@ -3,10 +3,16 @@ package com.hoatv.spring.cloud.app;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.web.server.DelegatingServerAuthenticationEntryPoint;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.ServerAuthenticationEntryPoint;
+import org.springframework.security.web.server.authentication.HttpStatusServerEntryPoint;
+import org.springframework.security.web.server.authentication.RedirectServerAuthenticationEntryPoint;
 import org.springframework.security.web.server.context.WebSessionServerSecurityContextRepository;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 
 /**
  * Security configuration for Spring Cloud Gateway with Keycloak integration.
@@ -52,6 +58,11 @@ public class SecurityConfig {
                 .authenticationSuccessHandler(oAuth2LoginSuccessHandler)
             )
             
+            // Return 401 for /api/** calls instead of redirecting XHR/fetch to Keycloak
+            .exceptionHandling(exceptions -> exceptions
+                .authenticationEntryPoint(authenticationEntryPoint())
+            )
+            
             // Authorization rules
             .authorizeExchange(exchanges -> exchanges
                 // Allow CORS preflight requests (OPTIONS)
@@ -88,5 +99,17 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable());
             
         return http.build();
+    }
+
+    @Bean
+    public ServerAuthenticationEntryPoint authenticationEntryPoint() {
+        DelegatingServerAuthenticationEntryPoint entryPoint = new DelegatingServerAuthenticationEntryPoint(
+                new DelegatingServerAuthenticationEntryPoint.DelegateEntry(
+                        ServerWebExchangeMatchers.pathMatchers("/api/**"),
+                        new HttpStatusServerEntryPoint(HttpStatus.UNAUTHORIZED)
+                )
+        );
+        entryPoint.setDefaultEntryPoint(new RedirectServerAuthenticationEntryPoint("/oauth2/authorization/keycloak"));
+        return entryPoint;
     }
 }
