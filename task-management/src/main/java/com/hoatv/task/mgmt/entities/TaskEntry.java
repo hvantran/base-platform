@@ -30,6 +30,10 @@ public class TaskEntry {
 
     private long periodInMillis;
 
+    private String cronExpression;
+
+    private String timezone;
+
     public TaskEntry(String name, String applicationName, Callable<?> taskHandler, long delayInMillis, long periodInMillis) {
         this.name = name;
         this.applicationName = applicationName;

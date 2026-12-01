@@ -7,14 +7,18 @@ import com.hoatv.task.mgmt.entities.TaskEntry;
 import lombok.Getter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.concurrent.ConcurrentTaskScheduler;
+import org.springframework.scheduling.support.CronTrigger;
 
 import java.util.List;
+import java.util.TimeZone;
 import java.util.concurrent.*;
 
 @Getter
 public class ScheduleTaskMgmtService extends CloseableTask {
 
     private static final Logger APP_LOGGER = LoggerFactory.getLogger(ScheduleTaskMgmtService.class);
+    private final ConcurrentTaskScheduler taskScheduler;
 
     ScheduleTaskMgmtService(SchedulePoolSettings schedulePoolSettings) {
         super(schedulePoolSettings.threadPoolSettings());
@@ -22,11 +26,13 @@ public class ScheduleTaskMgmtService extends CloseableTask {
         int corePoolSize = threadPoolSettings.numberOfThreads();
         String application = schedulePoolSettings.application();
         this.executorService = Executors.newScheduledThreadPool(corePoolSize, new AbmThreadFactory(application));
+        this.taskScheduler = new ConcurrentTaskScheduler((ScheduledExecutorService) this.executorService);
     }
 
     ScheduleTaskMgmtService(String application, int numberOfThreads, int maxAwaitTerminationMillis) {
         super(numberOfThreads, maxAwaitTerminationMillis);
         this.executorService = Executors.newScheduledThreadPool(numberOfThreads, new AbmThreadFactory(application));
+        this.taskScheduler = new ConcurrentTaskScheduler((ScheduledExecutorService) this.executorService);
     }
 
     public Future<?> scheduleTask(TaskEntry taskEntry, int waitingTime, TimeUnit timeUnit) {
@@ -51,6 +57,20 @@ public class ScheduleTaskMgmtService extends CloseableTask {
             ScheduledExecutorService scheduledExecutorService = (ScheduledExecutorService) this.executorService;
             return scheduledExecutorService.scheduleAtFixedRate(runnableWorker, taskEntry.getDelayInMillis(),
                     taskEntry.getPeriodInMillis(), TimeUnit.MILLISECONDS);
+        }
+        return null;
+    }
+
+    public ScheduledFuture<?> scheduleCronTask(TaskEntry taskEntry, int waitingTime, TimeUnit timeUnit) {
+        if (concurrentAccountLocks.tryAcquire(taskEntry, waitingTime, timeUnit)) {
+            APP_LOGGER.info("Schedule cron task - {} under application - {}, expression - {}, timezone - {}",
+                    taskEntry.getName(), taskEntry.getApplicationName(),
+                    taskEntry.getCronExpression(), taskEntry.getTimezone());
+            RunnableWorker runnableWorker = TaskWorkerFactory.getRunnableWorker(taskEntry.getTaskHandler(),
+                    concurrentAccountLocks, 1L, taskEntry);
+            CronTrigger cronTrigger = new CronTrigger(taskEntry.getCronExpression(),
+                    TimeZone.getTimeZone(taskEntry.getTimezone()).toZoneId());
+            return taskScheduler.schedule(runnableWorker, cronTrigger);
         }
         return null;
     }
